@@ -1,7 +1,8 @@
 # Skyline Real Estate CRM
 🌐 Live Demo
-
 Visit Skyline CRM:https://skyline-crm-frontend-7ngr.vercel.app/
+
+
 Simple Java CRM for a real estate project, built phase by phase from the attached brief.
 
 The project runs as two parts: a static HTML/CSS/JavaScript frontend and a Java
