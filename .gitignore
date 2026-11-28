@@ -4,6 +4,10 @@ build/
 # Maven build output
 target/
 
+# Frontend build output and installed packages
+frontend/dist/
+frontend/node_modules/
+
 # Project-local Maven dependency cache
 .m2/
 

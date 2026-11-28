@@ -18,16 +18,15 @@ Run:
 cd C:\Users\anike\Documents\ChatGPT\FINAL
 ```
 
-## 3. Set the MySQL password
+## 3. Configure MySQL password
 
-Use your actual MySQL root password:
+The commands below must be run in **PowerShell**, not Command Prompt. If your
+prompt starts with `C:\Users\anike>` and `Start-Service` is not recognized,
+type `powershell` first or open PowerShell from the Start menu.
 
-```powershell
-$env:CRM_DB_PASSWORD = "root"
-```
-
-Replace `root` if your MySQL password is different. Set this value again
-whenever you open a new VS Code terminal.
+When `run.ps1` starts, it asks for the MySQL root password if you have not set
+`CRM_DB_PASSWORD` in the current PowerShell session. Enter your actual MySQL
+password at that secure prompt; it will not be echoed in the terminal.
 
 ## 4. Check MySQL
 
@@ -35,7 +34,8 @@ whenever you open a new VS Code terminal.
 Get-Service MySQL80
 ```
 
-The service should show `Running`.
+The service must be running. The launcher uses port 3307 by default; set
+`CRM_DB_URL` explicitly if your MySQL server uses another port.
 
 ## 5. First-time database setup
 
@@ -65,7 +65,7 @@ Get-Content .\database\business_crud_migration.sql |
 
 ## 6. Start the project
 
-In the same terminal where `CRM_DB_PASSWORD` was set, run:
+Run:
 
 ```powershell
 .\scripts\run.ps1
@@ -76,7 +76,7 @@ Keep this terminal open. The project starts:
 ```text
 Frontend: http://localhost:5500
 Backend:  http://localhost:8080/api
-Database: MySQL skyline_crm
+Database: MySQL skyline_crm at localhost:3307
 ```
 
 ## 8. Open the CRM
@@ -100,6 +100,28 @@ The `db` value should start with:
 ```text
 jdbc:mysql://localhost:3307/skyline_crm
 ```
+
+To inspect this same database in MySQL Workbench, use host `127.0.0.1` and port
+`3307`. This computer also has an older MySQL 5.5 service on port `3306`; a
+Workbench connection using `3306` is a different server. The MySQL command-line
+client also defaults to port `3306` if `-P 3307` is omitted. Connect to the CRM
+database explicitly with:
+
+```powershell
+& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -h 127.0.0.1 -P 3307 -u root -p skyline_crm
+```
+
+Then confirm the session is on the expected server:
+
+```sql
+SELECT @@port, DATABASE();
+```
+
+The result should show port `3307` and database `skyline_crm`.
+
+The **Create Agent** form adds a directory entry to the `agents` table. To
+create an agent login account in `registeredusers` as well, use **Create User**
+and choose the `AGENT` role.
 
 ## 10. Test accounts
 
@@ -129,7 +151,6 @@ ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
 Then start again:
 
 ```powershell
-$env:CRM_DB_PASSWORD = "root"
 .\scripts\run.ps1
 ```
 

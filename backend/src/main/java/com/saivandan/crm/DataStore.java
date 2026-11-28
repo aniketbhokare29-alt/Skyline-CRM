@@ -44,12 +44,15 @@ public class DataStore {
     }
 
     private static String setting(String name, String fallback) {
-        String property = System.getProperty(name);
-        if (property != null && !property.isBlank()) {
-            return property;
-        }
+        // The launch scripts configure the database through the environment.
+        // Prefer it over JVM/Maven properties so stale -DCRM_DB_URL values
+        // cannot silently point the application back at a local SQLite file.
         String environment = System.getenv(name);
-        return environment == null || environment.isBlank() ? fallback : environment;
+        if (environment != null && !environment.isBlank()) {
+            return environment;
+        }
+        String property = System.getProperty(name);
+        return property == null || property.isBlank() ? fallback : property;
     }
 
     static Connection openConnection() throws SQLException {
@@ -1399,6 +1402,12 @@ public class DataStore {
 
     /** Converts real legacy file paths into the new per-file table once. */
     private void migrateLegacyDocuments(Connection conn) throws SQLException {
+        // The local SQLite database is created from the current schema and does
+        // not contain the legacy documentcollection columns used by older
+        // MySQL databases. There is nothing to migrate in that fresh database.
+        if (IS_SQLITE) {
+            return;
+        }
         String sql = "SELECT id, customer, bookingId, documentType, uploadDate, uploadedBy, verificationStatus, panCard, aadhaarCard, passportPhoto, addressProof, incomeProof, bankStatement FROM documentcollections";
         try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {

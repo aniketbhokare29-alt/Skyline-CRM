@@ -86,7 +86,7 @@ public class Api {
         }
 
         if (method.equals("GET") && resource.equals("health")) {
-            sendJson(exchange, 200, Map.of("ok", true, "service", "skyline-crm-api", "version", "13", "db", App.STORE.dbPath()));
+            sendJson(exchange, 200, Map.of("ok", true, "service", "skyline-crm-api", "version", "15", "db", App.STORE.dbPath()));
             return;
         }
 

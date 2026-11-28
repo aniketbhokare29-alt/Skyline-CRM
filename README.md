@@ -3,8 +3,7 @@
 Simple Java CRM for a real estate project, built phase by phase from the attached brief.
 
 The project runs as two parts: a static HTML/CSS/JavaScript frontend and a Java
-JSON API backed by MySQL. Both the UI and the persistence logic are unchanged
-from the original single-server version.
+JSON API backed by MySQL.
 
 ## Current Status
 
@@ -58,12 +57,8 @@ Then open:
 http://localhost:5500
 ```
 
-Before starting the backend, configure the MySQL password for the current
-PowerShell session:
-
-```powershell
-$env:CRM_DB_PASSWORD = "your-local-mysql-password"
-```
+The launcher connects to MySQL at `localhost:3307` and prompts securely for the
+root password if `CRM_DB_PASSWORD` is not set in the current PowerShell session.
 
 Create the schema once with:
 
@@ -80,10 +75,11 @@ Or run each side separately, in two terminals:
 
 The backend reads MySQL settings from environment variables. Defaults are
 `CRM_DB_URL=jdbc:mysql://localhost:3307/skyline_crm`, `CRM_DB_USER=root`, and
-an empty `CRM_DB_PASSWORD`. Set `CRM_DB_PASSWORD` before starting the app.
+an empty `CRM_DB_PASSWORD`. Set `CRM_DB_PASSWORD` before starting the app or
+enter it at the launcher's secure prompt.
 
-The application uses MySQL as its only supported runtime database. The schema
-and migrations are stored in the `database` folder.
+The schema and migrations are stored in the `database` folder. SQLite remains
+available only when selected explicitly with a `jdbc:sqlite:` URL.
 
 ## Demo Login Accounts
 
@@ -93,8 +89,8 @@ EMPLOYEE: employee@skyline.local / employee123
 AGENT: agent@skyline.local / agent123
 ```
 
-The three bootstrap accounts are created in MySQL on the first backend start if they
-do not already exist. New Employee and Agent accounts can only be created by the
+The three bootstrap accounts are created on the first backend start if they do
+not already exist. New Employee and Agent accounts can only be created by the
 Admin Owner from `register.html`. Passwords are stored as salted SHA-256 hashes.
 
 ## Role Permissions

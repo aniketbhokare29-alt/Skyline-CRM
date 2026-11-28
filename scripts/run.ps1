@@ -15,16 +15,6 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 
-if ([string]::IsNullOrWhiteSpace($env:CRM_DB_PASSWORD)) {
-    $securePassword = Read-Host "Enter MySQL password for root" -AsSecureString
-    $passwordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-    try {
-        $env:CRM_DB_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPtr)
-    } finally {
-        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPtr)
-    }
-}
-
 $maven = (Get-Command mvn -ErrorAction SilentlyContinue).Source
 if (-not $maven) {
     foreach ($candidate in @("C:\apache-maven-3.9.16\bin\mvn.cmd", "$env:MAVEN_HOME\bin\mvn.cmd")) {
@@ -56,6 +46,32 @@ if (-not $python -and -not $node) { throw "Python or Node.js is required to serv
 $apiLog = Join-Path $root "api.log"
 $apiErrLog = Join-Path $root "api.err.log"
 
+$configuredDbUrl = if ([string]::IsNullOrWhiteSpace($env:CRM_DB_URL)) { "" } else { $env:CRM_DB_URL.Trim() }
+if (-not $configuredDbUrl.StartsWith("jdbc:mysql:", [StringComparison]::OrdinalIgnoreCase)) {
+    if (-not [string]::IsNullOrWhiteSpace($configuredDbUrl)) {
+        Write-Host "  Ignoring non-MySQL CRM_DB_URL; this launcher is configured for MySQL." -ForegroundColor Yellow
+    }
+    $env:CRM_DB_URL = "jdbc:mysql://localhost:3307/skyline_crm?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+    $configuredDbUrl = $env:CRM_DB_URL
+    Write-Host "  Using MySQL at localhost:3307. Set CRM_DB_URL to another MySQL instance." -ForegroundColor Cyan
+} else {
+    $env:CRM_DB_URL = $configuredDbUrl
+}
+$dbTarget = $configuredDbUrl -replace '^jdbc:mysql://', ''
+$dbTarget = $dbTarget -replace '\?.*$', ''
+
+if ($configuredDbUrl -like "jdbc:mysql:*") {
+    if ([string]::IsNullOrWhiteSpace($env:CRM_DB_PASSWORD)) {
+        $securePassword = Read-Host "Enter MySQL password for root" -AsSecureString
+        $passwordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+        try {
+            $env:CRM_DB_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPtr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPtr)
+        }
+    }
+}
+
 # cmd.exe is used because mvn.cmd is a batch file. The paths contain no spaces,
 # so no nested quoting is needed.
 $backendArgs = @(
@@ -78,17 +94,36 @@ if ($apiAlreadyRunning) {
     try {
         $health = Invoke-RestMethod -Uri "http://localhost:8080/api/health" -TimeoutSec 2
         $apiIsCurrent = $health.service -eq "skyline-crm-api" `
-        -and $health.version -eq "13" `
-            -and [string]$health.db -like "jdbc:mysql:*"
+        -and $health.version -eq "15" `
+            -and ([string]$health.db -eq $configuredDbUrl)
     } catch {
         $apiIsCurrent = $false
     }
     if (-not $apiIsCurrent) {
         Write-Host "  Replacing stale API on port 8080..." -ForegroundColor Yellow
-        $apiConnections | ForEach-Object {
-            Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
+        $expectedPom = [IO.Path]::GetFullPath((Join-Path $root "backend\pom.xml"))
+        foreach ($connection in $apiConnections) {
+            $ownerPid = [int]$connection.OwningProcess
+            $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerPid" -ErrorAction SilentlyContinue
+            $isSkylineProcess = $owner -and $owner.Name -eq "java.exe" -and $owner.CommandLine `
+                -and ($owner.CommandLine.IndexOf($expectedPom, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+            if (-not $isSkylineProcess) {
+                throw "Port 8080 is occupied by PID $ownerPid, which is not this Skyline API. Stop that process before starting the project."
+            }
+            try {
+                Stop-Process -Id $ownerPid -Force -ErrorAction Stop
+            } catch {
+                throw "The old Skyline API (PID $ownerPid) could not be stopped. Close its running terminal or start PowerShell as Administrator, then retry."
+            }
         }
-        Start-Sleep -Milliseconds 500
+        for ($attempt = 0; $attempt -lt 20; $attempt++) {
+            $remainingApiConnections = @(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue)
+            if ($remainingApiConnections.Count -eq 0) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        if ($remainingApiConnections.Count -gt 0) {
+            throw "Port 8080 is still occupied after stopping the old Skyline API. Close its running terminal or start PowerShell as Administrator, then retry."
+        }
         $apiAlreadyRunning = $false
     }
 }
@@ -121,7 +156,7 @@ try {
     Write-Host "  --------------------------------------------------------------" -ForegroundColor DarkGray
     Write-Host "  Open       http://localhost:5500" -ForegroundColor Green
     Write-Host "  API        http://localhost:8080/api" -ForegroundColor Green
-    Write-Host "  Database   MySQL skyline_crm at localhost:3307" -ForegroundColor DarkGray
+    Write-Host "  Database   $dbTarget" -ForegroundColor DarkGray
     Write-Host "  Logs       api.log / api.err.log / frontend.log" -ForegroundColor DarkGray
     Write-Host ""
     Write-Host "  Press Ctrl+C to stop both servers." -ForegroundColor Yellow
@@ -133,6 +168,14 @@ try {
 
     if ($backend -and $backend.HasExited) {
         Write-Host "The backend stopped. Check api.log and api.err.log." -ForegroundColor Red
+        $dbError = Select-String -Path @($apiLog, $apiErrLog) `
+            -Pattern "Access denied for user|Can't connect to MySQL server|Unknown database" `
+            -SimpleMatch:$false -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($dbError) {
+            Write-Host "Database connection failed: $($dbError.Line.Trim())" -ForegroundColor Red
+            Write-Host "Set CRM_DB_URL and CRM_DB_PASSWORD for the same MySQL instance, then run the script again." -ForegroundColor Yellow
+        }
     }
     if ($frontend -and $frontend.HasExited) {
         Write-Host "The frontend stopped. Check frontend.log and frontend.err.log." -ForegroundColor Red
